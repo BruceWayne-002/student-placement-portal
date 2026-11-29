@@ -1,6 +1,9 @@
 
 import { supabase } from "./supabase";
 
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000";
+
 export async function apiFetch(
   endpoint: string,
   options: RequestInit = {}
@@ -14,7 +17,7 @@ export async function apiFetch(
     throw new Error("Please log in to continue.");
   }
 
-  const response = await fetch(`http://localhost:5000${endpoint}`, {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
     headers: {
       ...options.headers,
@@ -45,8 +48,9 @@ export async function apiFetch(
 }
 
 // Temporary endpoint test
-
-export async function testCommitEndpoint(rows: Record<string, unknown>[]) {
+export async function testCommitEndpoint(
+  rows: Record<string, unknown>[]
+) {
   try {
     const result = await apiFetch("/api/students/import/commit", {
       method: "POST",

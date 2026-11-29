@@ -1,4 +1,4 @@
-import { apiFetch, testCommitEndpoint } from "../lib/api";
+import { apiFetch } from "../lib/api";
 import { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
 import {
@@ -559,7 +559,7 @@ const handleValidateAndPreview = async () => {
       return mapped;
     });
 
-    const result = await apiFetch("/api/students/import/preview", {
+    await apiFetch("/api/students/import/preview", {
       method: "POST",
       body: JSON.stringify({ rows: mappedRows }),
     });
