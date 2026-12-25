@@ -5,6 +5,7 @@ import {
   type AuthenticatedRequest,
 } from "../middleware/auth.middleware.js";
 import { supabase } from "../config/supabase.js";
+import type { Json } from "../types/database.types.js";
 
 const router = Router();
 
@@ -34,6 +35,15 @@ type ImportStudent = {
 
 function clean(value: unknown): string {
   return String(value ?? "").trim();
+}
+
+// Normalize arbitrary application records into JSON accepted by Supabase RPCs.
+function toSupabaseJson(value: unknown): Json {
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) {
+    throw new Error("Import payload contains a value that cannot be serialized as JSON.");
+  }
+  return JSON.parse(serialized) as Json;
 }
 
 // Public test route
@@ -66,6 +76,15 @@ router.get(
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const batchId = clean(req.params.batchId);
+
+      if (!req.userId) {
+  return res.status(401).json({
+    success: false,
+    message: "Authentication required.",
+  });
+}
+
+const userId = req.userId;
 
       const { data: batch, error: batchError } = await supabase
         .from("import_batches")
@@ -514,11 +533,11 @@ router.post(
 
       if (collegeError) throw collegeError;
 
-      const collegeMap = new Map(
+      const collegeMap = new Map<string, string>(
         (colleges ?? []).map((college) => [
-          college.college_code.toLowerCase(),
+          clean(college.college_code).toLowerCase(),
           college.id,
-        ])
+        ] as const)
       );
 
       // 3. Resolve department IDs
@@ -528,13 +547,12 @@ router.post(
 
       if (departmentError) throw departmentError;
 
-      const departmentMap = new Map(
+      const departmentMap = new Map<string, string>(
         (departments ?? []).map((department) => [
-          `${department.college_id}::${department.department_code.toLowerCase()}`,
+          `${department.college_id}::${clean(department.department_code).toLowerCase()}`,
           department.id,
-        ])
+        ] as const)
       );
-
       const resolvedRows: Record<string, unknown>[] = [];
 
       normalizedRows.forEach((row, index) => {
@@ -627,9 +645,9 @@ if (req.body.dryRun === true) {
      const { data, error: importError } = await supabase.rpc(
   "commit_student_import_with_history",
   {
-    p_rows: resolvedRows,
+    p_rows: toSupabaseJson(resolvedRows),
     p_file_name: String(req.body.fileName || "").trim(),
-    p_uploaded_by: req.userId,
+    p_uploaded_by: req.userId!,
   }
 );
 
@@ -1502,6 +1520,7 @@ async function validateWorkbookAgainstDatabase(
     const existing = existingStudents.find(
       item =>
         key(item.register_no) === registerNo &&
+        item.college_id !== null &&
         existingCollegeCodes.get(item.college_id) === collegeCode
     );
 
@@ -2706,7 +2725,7 @@ const totalRows = workbookSheets.reduce(
       const { data, error } = await supabase.rpc(
         "commit_multi_sheet_import",
         {
-          p_workbook: workbook,
+          p_workbook: toSupabaseJson(workbook),
           p_file_name: fileName,
           p_batch_id: batchId,
         }
@@ -2730,7 +2749,14 @@ const totalRows = workbookSheets.reduce(
         (item) => item.action === "updated"
       ).length;
 
-      const skippedObject = data?.skipped ?? {};
+      const skippedValue =
+        data && typeof data === "object" && !Array.isArray(data)
+          ? data.skipped
+          : undefined;
+      const skippedObject =
+        skippedValue && typeof skippedValue === "object" && !Array.isArray(skippedValue)
+          ? skippedValue
+          : {};
 
       const skipped = Object.values(skippedObject).reduce(
         (sum: number, value: unknown) =>

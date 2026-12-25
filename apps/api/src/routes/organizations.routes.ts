@@ -178,7 +178,16 @@ router.get(
   requirePlacementTeam,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const organizationId = req.params.id;
+      const organizationId = Array.isArray(req.params.id)
+  ? req.params.id[0]
+  : req.params.id;
+
+if (!organizationId) {
+  return res.status(400).json({
+    success: false,
+    message: "Organization ID is required",
+  });
+}
 
       const { data: memberships, error: membershipError } = await supabase
         .from("institution_memberships")
