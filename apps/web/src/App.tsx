@@ -1,4 +1,4 @@
-
+import Institutions from "./pages/Institutions";
 import StudentDetails from "./pages/StudentDetails";
 import ImportHistory from "./pages/ImportHistory";
 import { useEffect, useState, type FormEvent } from "react";
@@ -258,6 +258,7 @@ function App() {
         }
       >
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/institutions" element={<Institutions />} />
         <Route path="/students" element={<Students />} />
         <Route path="/students/:id" element={<StudentDetails />} />
         <Route path="/companies" element={<Companies />} />

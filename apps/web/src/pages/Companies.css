@@ -340,3 +340,118 @@
   }
 }
 
+
+
+/* Company management tabs */
+
+.company-tabs {
+  display: flex;
+  gap: 10px;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 22px;
+}
+
+.company-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 18px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: #64748b;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+
+.company-tabs button:hover {
+  color: #2563eb;
+  background: #f8fafc;
+}
+
+.company-tabs button.active {
+  color: #2563eb;
+  border-bottom-color: #2563eb;
+}
+
+.company-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 23px;
+  height: 23px;
+  padding: 0 6px;
+  border-radius: 20px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 11px;
+}
+
+.company-form select,
+.company-form textarea {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #dbe1ea;
+  border-radius: 7px;
+  outline: none;
+  font: inherit;
+  background: #fff;
+}
+
+.company-form select:focus,
+.company-form textarea:focus {
+  border-color: #2563eb;
+}
+
+.company-form textarea {
+  resize: vertical;
+  min-height: 85px;
+}
+
+.company-form-full {
+  grid-column: 1 / -1;
+}
+
+.company-save-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.leads-table {
+  min-width: 1050px;
+}
+
+.lead-status {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 20px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lead-remarks {
+  max-width: 220px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .company-tabs {
+    overflow-x: auto;
+  }
+
+  .company-tabs button {
+    white-space: nowrap;
+    padding: 12px;
+  }
+
+  .company-form-full {
+    grid-column: 1;
+  }
+}
+

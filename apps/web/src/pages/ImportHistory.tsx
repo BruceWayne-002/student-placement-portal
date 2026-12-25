@@ -45,7 +45,7 @@ const [rowFilter, setRowFilter] = useState("all");
         throw new Error(result.message || "Unable to load import history.");
       }
 
-      setBatches(result.batches || []);
+      setBatches(result.imports || []);
     } catch (err) {
       setError(
         err instanceof Error

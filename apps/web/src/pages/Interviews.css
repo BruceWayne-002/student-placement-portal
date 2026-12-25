@@ -464,3 +464,55 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+
+.institution-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.institution-section-header p {
+  color: #64748b;
+  margin-top: 5px;
+}
+
+.institution-form select {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #dbe2ea;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+  outline: none;
+}
+
+.institution-form select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.organization-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+
+.institution-section-header > button {
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 7px;
+  padding: 10px 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.institution-section-header > button:hover {
+  background: #1d4ed8;
+}

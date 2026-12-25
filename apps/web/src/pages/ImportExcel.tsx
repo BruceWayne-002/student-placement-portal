@@ -1,3 +1,4 @@
+import "./ImportExcel.css";
 import { apiFetch } from "../lib/api";
 import { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
@@ -13,51 +14,67 @@ type ExcelRow = Record<string, unknown>;
 
 
 
+
 const requiredWorkbookSheets = [
   "Colleges",
   "Departments",
-  "Companies",
   "Students",
+] as const;
+
+const optionalWorkbookSheets = [
+  "Companies",
   "Recruitment_Drives",
   "Student_Applications",
   "Placement_Offers",
 ] as const;
 
 type WorkbookSheetName =
-  (typeof requiredWorkbookSheets)[number];
+  | (typeof requiredWorkbookSheets)[number]
+  | (typeof optionalWorkbookSheets)[number];
 
 function buildWorkbookPayload(
   book: XLSX.WorkBook
 ): Record<WorkbookSheetName, ExcelRow[]> {
   const payload = {} as Record<WorkbookSheetName, ExcelRow[]>;
+  const normalizeSheet = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const aliases: Record<WorkbookSheetName, string[]> = {
+    Colleges: ["colleges", "college"],
+    Departments: ["departments", "department"],
+    Students: ["students", "student"],
+    Companies: ["companies", "company"],
+    Recruitment_Drives: ["recruitmentdrives", "recruitmentdrive", "drives"],
+    Student_Applications: ["studentapplications", "studentapplication", "applications"],
+    Placement_Offers: ["placementoffers", "placementoffer", "offers"],
+  };
+  const actualNames = new Map(book.SheetNames.map(name => [normalizeSheet(name), name]));
 
   for (const sheetName of requiredWorkbookSheets) {
-    const worksheet = book.Sheets[sheetName];
-
-    if (!worksheet) {
-      throw new Error(
-        `Required worksheet "${sheetName}" is missing.`
-      );
+    const actualName = aliases[sheetName]
+      .map(alias => actualNames.get(normalizeSheet(alias)))
+      .find(Boolean);
+    if (!actualName) {
+      throw new Error(`Required worksheet "${sheetName}" is missing.`);
     }
-
-    const rows = XLSX.utils.sheet_to_json<ExcelRow>(
-      worksheet,
-      {
-        defval: "",
-        raw: false,
-      }
-    );
-
-    payload[sheetName] = rows.filter(row =>
-      Object.values(row).some(
-        value => String(value ?? "").trim() !== ""
-      )
-    );
+    const worksheet = book.Sheets[actualName];
+    payload[sheetName] = XLSX.utils.sheet_to_json<ExcelRow>(worksheet, {
+      defval: "",
+      raw: false,
+    }).filter(row => Object.values(row).some(value => String(value ?? "").trim() !== ""));
   }
 
+  for (const sheetName of optionalWorkbookSheets) {
+    const actualName = aliases[sheetName]
+      .map(alias => actualNames.get(normalizeSheet(alias)))
+      .find(Boolean);
+    const worksheet = actualName ? book.Sheets[actualName] : undefined;
+    payload[sheetName] = worksheet
+      ? XLSX.utils.sheet_to_json<ExcelRow>(worksheet, { defval: "", raw: false })
+          .filter(row => Object.values(row).some(value => String(value ?? "").trim() !== ""))
+      : [];
+  }
+  // Other worksheets (pivot tables, reports and derived lists) are intentionally ignored.
   return payload;
 }
-
 
 
 
@@ -91,6 +108,42 @@ const fields = [
     key: "degree",
     label: "Degree",
     aliases: ["degree", "course", "programme", "program"],
+    required: false,
+  },
+  {
+    key: "class_section",
+    label: "Class / Section",
+    aliases: ["class", "section", "class section"],
+    required: false,
+  },
+  {
+    key: "eligibility",
+    label: "Eligibility",
+    aliases: ["eligibility", "eligiblity", "eligible"],
+    required: false,
+  },
+  {
+    key: "tenth_marks",
+    label: "10th Marks",
+    aliases: ["10th marks", "tenth marks", "10th mark"],
+    required: false,
+  },
+  {
+    key: "tenth_percentage",
+    label: "10th Percentage",
+    aliases: ["10th percentage", "tenth percentage", "tenth percent"],
+    required: false,
+  },
+  {
+    key: "twelfth_marks",
+    label: "12th Marks",
+    aliases: ["12th marks", "12th mark", "twelfth marks", "twelth marks"],
+    required: false,
+  },
+  {
+    key: "twelfth_percentage",
+    label: "12th Percentage",
+    aliases: ["12th percentage", "twelfth percentage", "twelth percentage"],
     required: false,
   },
   {
@@ -386,7 +439,9 @@ const [importResult, setImportResult] = useState<any>(null);
       setFileName(saved.fileName);
       setSheetNames(book.SheetNames);
 
-      const firstSheet = book.SheetNames[0];
+      const firstSheet = book.SheetNames.find(name =>
+        ["student", "students"].includes(normalize(name))
+      ) ?? book.SheetNames[0];
 
       if (firstSheet) {
         setSelectedSheet(firstSheet);
@@ -429,7 +484,9 @@ const [importResult, setImportResult] = useState<any>(null);
       setFileName(file.name);
       setSheetNames(book.SheetNames);
 
-      const firstSheet = book.SheetNames[0];
+      const firstSheet = book.SheetNames.find(name =>
+        ["student", "students"].includes(normalize(name))
+      ) ?? book.SheetNames[0];
       setSelectedSheet(firstSheet);
       loadSheet(book, firstSheet);
     } catch (err) {
@@ -618,22 +675,16 @@ const handleWorkbookPreview = async () => {
 
 
 
+
 const handleCommitImport = async () => {
-  if (!backendPreview?.success) {
-    alert("Please validate and preview the records first.");
-    return;
-  }
-
-  const summary = backendPreview.summary;
-
-  if (summary.invalidRecords > 0 || summary.newRecords === 0) {
-    alert("There are no valid new records available to import.");
+  if (!workbook || !workbookPreview?.success) {
+    alert("Please preview and validate the complete workbook first.");
     return;
   }
 
   const confirmed = window.confirm(
-    `You are about to import ${summary.newRecords} new students.\n\n` +
-    `${summary.existingRecords} existing students will be protected.\n\n` +
+    "You are about to import the required Colleges, Departments and Students sheets. Optional placement sheets will be imported only when present.\n\n" +
+    "Existing matching records will be handled by the database import function.\n\n" +
     "Do you want to continue?"
   );
 
@@ -644,36 +695,30 @@ const handleCommitImport = async () => {
   setImportResult(null);
 
   try {
-    const mappedRows = allRows.map((row) => {
-      const mapped: Record<string, unknown> = {};
+    const workbookPayload = buildWorkbookPayload(workbook);
 
-      fields.forEach((field) => {
-        const sourceColumn = mapping[field.key];
-
-        mapped[field.key] = sourceColumn
-          ? row[sourceColumn] ?? ""
-          : "";
-      });
-
-      return mapped;
-    });
-
-    const result = await apiFetch("/api/students/import/commit", {
-  method: "POST",
-  body: JSON.stringify({
-    rows: mappedRows,
-    fileName: fileName,
-  }),
-});
+    const result = await apiFetch(
+      "/api/students/import/workbook/commit",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          workbook: workbookPayload,
+          fileName,
+        }),
+      }
+    );
 
     if (!result.success) {
-      throw new Error(result.message || "Import failed.");
+      throw new Error(result.message || "Workbook import failed.");
     }
 
     setImportResult(result);
+    alert("Complete workbook imported successfully.");
   } catch (err) {
     setBackendError(
-      err instanceof Error ? err.message : "Unable to import students."
+      err instanceof Error
+        ? err.message
+        : "Unable to import the complete workbook."
     );
   } finally {
     setCommitLoading(false);
@@ -880,20 +925,22 @@ const handleCommitImport = async () => {
                 This is a preview only. No records have been saved to Supabase.
               </p>
 
-              <button
+              
+<button className="import-action-button"
   type="button"
   disabled={
-  missingRequiredFields.length > 0 ||
-  allRows.length === 0 ||
-  previewLoading
-}
-onClick={handleValidateAndPreview}
+    missingRequiredFields.length > 0 ||
+    allRows.length === 0 ||
+    previewLoading
+  }
+  onClick={handleValidateAndPreview}
 >
-
+  {previewLoading ? "Validating..." : "Validate & Preview"}
 </button>
 
 
-<button
+
+<button className="import-action-button"
   type="button"
   disabled={!workbook || previewLoading}
   onClick={handleWorkbookPreview}
@@ -979,9 +1026,11 @@ onClick={handleValidateAndPreview}
     <h4>Validation Status</h4>
 
     <p>
-      {workbookPreview.success
-        ? "Workbook structure and required fields are valid."
-        : "Workbook validation failed."}
+      {workbookPreview.success && workbookPreview.canImport
+        ? "Workbook is valid and ready to import."
+        : workbookPreview.success
+          ? "Preview completed, but conflicts or invalid records must be resolved before importing."
+          : "Workbook validation failed."}
     </p>
 
     {workbookPreview.issues?.length > 0 && (
@@ -1004,35 +1053,38 @@ onClick={handleValidateAndPreview}
 )}
 
 
-{backendPreview?.success &&
-  backendPreview.summary?.newRecords > 0 &&
-  backendPreview.summary?.invalidRecords === 0 && (
-    <button
-      type="button"
-      onClick={handleCommitImport}
-      disabled={commitLoading || previewLoading}
-    >
-      {commitLoading ? "Importing Students..." : "Import New Students"}
-    </button>
-  )}
+
+{workbookPreview?.success && workbookPreview?.canImport && (
+  <button
+    className="import-action-button"
+    type="button"
+    onClick={handleCommitImport}
+    disabled={commitLoading || previewLoading}
+  >
+    {commitLoading ? "Importing Workbook..." : "Commit Import"}
+  </button>
+)}
+
 
 {importResult && (
   <div className="validation-results">
     <h3>Import Completed Successfully!</h3>
 
     <p>
-      Total Records: {importResult.result?.totalRecords ?? 0}
+      Total Records: {importResult.result?.inserted?.Students ?? 0} inserted student records
     </p>
 
     <p>
-      Inserted Records: {importResult.result?.insertedRecords ?? 0}
+      Inserted Records: {importResult.inserted ?? 0}
     </p>
 
     <p>
-      Skipped Records: {importResult.result?.skippedRecords ?? 0}
+      Updated Records: {importResult.updated ?? 0}
     </p>
 
-    <p>Students have been saved to Supabase.</p>
+    <p>Skipped Records: {importResult.skipped ?? 0}</p>
+    <p>Import batch: {importResult.batchId}</p>
+    <p>Workbook data has been saved to Supabase.</p>
   </div>
 )}
             </section>
@@ -1041,12 +1093,32 @@ onClick={handleValidateAndPreview}
 
           )}
 
+
+          
+
           {!isStudentsSheet && (
             <div className="import-preview-note">
               Student column mapping is available when you select the Students
               worksheet.
             </div>
           )}
+
+          {/* Complete Workbook Preview */}
+<section className="import-preview-card">
+  <h2>Complete Workbook Import</h2>
+
+  <p>Import Colleges, Departments and Students. Optional placement sheets are included only when present; report and derived sheets are ignored.</p>
+
+  <button className="import-action-button"
+    type="button"
+    disabled={!workbook || previewLoading}
+    onClick={handleWorkbookPreview}
+  >
+    {previewLoading
+      ? "Checking Workbook..."
+      : "Preview Complete Workbook"}
+  </button>
+</section>
         </>
       )}
     </div>

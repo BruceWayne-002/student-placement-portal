@@ -1,0 +1,171 @@
+
+.institutions-page {
+  padding: 28px;
+  color: #1e293b;
+}
+
+.institutions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.institutions-header h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+}
+
+.institutions-header p {
+  margin: 0;
+  color: #64748b;
+}
+
+.institutions-page button {
+  cursor: pointer;
+}
+
+.institutions-panel,
+.institution-panel {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 22px;
+  margin-bottom: 22px;
+}
+
+.institution-panel h2 {
+  margin: 0 0 20px;
+  font-size: 18px;
+}
+
+.institution-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.institution-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.institution-form input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  outline: none;
+  font: inherit;
+  font-weight: 400;
+}
+
+.institution-form input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.institution-form button,
+.institutions-header button {
+  border: 0;
+  border-radius: 7px;
+  background: #2563eb;
+  color: #fff;
+  padding: 11px 16px;
+  font-weight: 600;
+}
+
+.institution-form button {
+  align-self: end;
+  justify-self: start;
+}
+
+.institution-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.institution-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.institution-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 17px;
+  text-align: left;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  color: #334155;
+}
+
+.institution-card.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.institution-card span,
+.institution-card small {
+  color: #64748b;
+}
+
+.institution-card small {
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.department-list {
+  margin-top: 20px;
+}
+
+.department-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 4px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.department-row span {
+  color: #64748b;
+}
+
+.institution-alert {
+  padding: 12px 15px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+
+.institution-alert.error {
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.institution-alert.success {
+  color: #166534;
+  background: #f0fdf4;
+}
+
+@media (max-width: 700px) {
+  .institutions-page {
+    padding: 16px;
+  }
+
+  .institution-form {
+    grid-template-columns: 1fr;
+  }
+
+  .institutions-header {
+    align-items: flex-start;
+  }
+}

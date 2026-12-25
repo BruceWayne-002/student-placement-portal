@@ -9,6 +9,8 @@ import { supabase } from "../config/supabase.js";
 const router = Router();
 
 
+
+
 type ImportStudent = {
   register_no?: string;
   name?: string;
@@ -57,47 +59,6 @@ router.get(
 
 
 
-// Import History - retrieve recent import batches
-router.get(
-  "/import/history",
-  requirePlacementTeam,
-  async (_req: AuthenticatedRequest, res: Response) => {
-    try {
-      const { data, error } = await supabase
-        .from("import_batches")
-        .select(`
-          id,
-          file_name,
-          total_rows,
-          inserted_rows,
-          updated_rows,
-          skipped_rows,
-          failed_rows,
-          status,
-          created_at,
-          completed_at
-        `)
-        .order("created_at", { ascending: false })
-        .limit(50);
-
-      if (error) throw error;
-
-      return res.json({
-        success: true,
-        total: data.length,
-        batches: data,
-      });
-    } catch (error) {
-      console.error("IMPORT HISTORY ERROR:", error);
-
-      return res.status(500).json({
-        success: false,
-        message: "Unable to retrieve import history.",
-      });
-    }
-  }
-);
-
 // Import History Details - retrieve individual rows
 router.get(
   "/import/history/:batchId",
@@ -110,6 +71,7 @@ router.get(
         .from("import_batches")
         .select("*")
         .eq("id", batchId)
+        .eq("uploaded_by", req.userId)
         .maybeSingle();
 
       if (batchError) throw batchError;
@@ -704,15 +666,24 @@ type WorkbookSheet =
 
 type WorkbookPayload = Record<WorkbookSheet, Record<string, unknown>[]>;
 
-const workbookSheets: WorkbookSheet[] = [
+const requiredWorkbookSheets: WorkbookSheet[] = [
   "Colleges",
   "Departments",
-  "Companies",
   "Students",
+];
+
+const optionalWorkbookSheets: WorkbookSheet[] = [
+  "Companies",
   "Recruitment_Drives",
   "Student_Applications",
   "Placement_Offers",
 ];
+
+const workbookSheets: WorkbookSheet[] = [
+  ...requiredWorkbookSheets,
+  ...optionalWorkbookSheets,
+];
+
 
 const requiredWorkbookFields: Record<WorkbookSheet, string[]> = {
   Colleges: ["college_code", "college_name"],
@@ -742,6 +713,116 @@ const requiredWorkbookFields: Record<WorkbookSheet, string[]> = {
     "offer_status",
   ],
 };
+
+
+const normalizeHeader = (value: unknown): string =>
+  String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const headerAliases: Record<string, Record<string, string>> = {
+  Colleges: {
+    collegecode: "college_code", institutioncode: "college_code", collegeid: "college_code",
+    collegename: "college_name", institutionname: "college_name", name: "college_name",
+    country: "country", state: "state", city: "city",
+  },
+  Departments: {
+    departmentcode: "department_code", deptcode: "department_code", departmentid: "department_code",
+    departmentname: "department_name", department: "department_name", branch: "department_name",
+    collegecode: "college_code", institutioncode: "college_code",
+  },
+  Students: {
+    rollnumber: "register_no", registernumber: "register_no", registerno: "register_no",
+    studentid: "register_no", name: "name", studentname: "name", candidatename: "name",
+    collegecode: "college_code", institutioncode: "college_code", collegeid: "college_code",
+    branch: "department_name_reference", department: "department_name_reference",
+    departmentname: "department_name_reference", dept: "department_name_reference",
+    class: "class_section", section: "class_section", coursesection: "class_section",
+    course: "degree", degree: "degree", programme: "degree", program: "degree",
+    eligibility: "eligibility", eligiblity: "eligibility", eligible: "eligibility",
+    tenthmarks: "tenth_marks", tenthmark: "tenth_marks", tenthpercentage: "tenth_percentage",
+    tenthpercent: "tenth_percentage", tenth: "tenth_percentage", tenthmarkpercentage: "tenth_percentage",
+    twelfthmarks: "twelfth_marks", twelthmarks: "twelfth_marks", twelfthmark: "twelfth_marks",
+    twelthmark: "twelfth_marks", twelfthpercentage: "twelfth_percentage", twelthpercentage: "twelfth_percentage",
+    twelfthpercent: "twelfth_percentage", twelthpercent: "twelfth_percentage", cgpa: "cgpa",
+    email: "email", emailid: "email", emailaddress: "email", mailid: "email",
+    phone: "phone", phonenumber: "phone", mobilenumber: "phone", mobile: "phone", contactnumber: "phone",
+    alternatephone: "alternate_phone", alternatemobile: "alternate_phone",
+    dob: "date_of_birth", dateofbirth: "date_of_birth", birthdate: "date_of_birth",
+    gender: "gender", sex: "gender", address: "address", city: "city", state: "state",
+    postalcode: "postal_code", pincode: "postal_code", zipcode: "postal_code",
+    admissionyear: "admission_year", joiningyear: "admission_year",
+    graduationyear: "graduation_year", passingyear: "graduation_year",
+    arrears: "arrears_count", arrearscount: "arrears_count", backlogs: "arrears_count",
+  },
+  Companies: { companycode: "company_code", companyname: "company_name", name: "company_name" },
+  Recruitment_Drives: { drivecode: "drive_code", companycode: "company_code", drivenname: "drive_name", drivename: "drive_name" },
+  Student_Applications: { applicationcode: "application_code", registernumber: "register_no", registerno: "register_no", rollnumber: "register_no", drivecode: "drive_code", applicationstatus: "application_status" },
+  Placement_Offers: { offercode: "offer_code", registernumber: "register_no", registerno: "register_no", rollnumber: "register_no", companycode: "company_code", offerstatus: "offer_status" },
+};
+
+function normalizeWorkbookPayload(input: unknown): { workbook: WorkbookPayload | null; issues: string[] } {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { workbook: null, issues: ["Invalid workbook payload."] };
+  }
+  const raw = input as Record<string, unknown>;
+  const sheetLookup = new Map(Object.keys(raw).map(name => [normalizeHeader(name), name]));
+  const aliases: Record<string, string[]> = {
+    Colleges: ["colleges", "college"], Departments: ["departments", "department"],
+    Students: ["students", "student"], Companies: ["companies", "company"],
+    Recruitment_Drives: ["recruitmentdrives", "recruitmentdrive", "drives"],
+    Student_Applications: ["studentapplications", "studentapplication", "applications"],
+    Placement_Offers: ["placementoffers", "placementoffer", "offers"],
+  };
+  const result = {} as WorkbookPayload;
+  const issues: string[] = [];
+
+  for (const sheet of workbookSheets) {
+    const sourceName = aliases[sheet].map(alias => sheetLookup.get(alias)).find(Boolean);
+    const source = sourceName ? raw[sourceName] : undefined;
+    if (!sourceName && requiredWorkbookSheets.includes(sheet)) {
+      issues.push(`Required worksheet "${sheet}" is missing.`);
+      result[sheet] = [];
+      continue;
+    }
+    if (source === undefined || source === null) { result[sheet] = []; continue; }
+    if (!Array.isArray(source)) { issues.push(`${sheet}: Worksheet data is invalid.`); result[sheet] = []; continue; }
+
+    const mapping = headerAliases[sheet] ?? {};
+    result[sheet] = (source as unknown[]).map((value, index) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+      const row = value as Record<string, unknown>;
+      const normalized: Record<string, unknown> = {};
+      for (const [header, cell] of Object.entries(row)) {
+        const canonical = mapping[normalizeHeader(header)];
+        if (canonical && normalized[canonical] === undefined && cell !== undefined) {
+          normalized[canonical] = cell;
+        }
+      }
+      return normalized;
+    }).filter(row => Object.values(row).some(value => clean(value) !== ""));
+  }
+
+  // Branch in the source student sheet is a department name, not a department code.
+  const departmentRows = result.Departments;
+  result.Students = result.Students.map((student, index) => {
+    const collegeCode = clean(student.college_code);
+    const branch = clean(student.department_name_reference);
+    if (!student.department_code && branch) {
+      const matches = departmentRows.filter(department =>
+        clean(department.college_code).toLowerCase() === collegeCode.toLowerCase() &&
+        clean(department.department_name).toLowerCase() === branch.toLowerCase()
+      );
+      if (matches.length === 1) student.department_code = matches[0].department_code;
+      else issues.push(`Students, row ${index + 2}: Branch "${branch}" ${matches.length ? "matches more than one department" : "was not found"} for college ${collegeCode}.`);
+    }
+    const dob = clean(student.date_of_birth);
+    if (dob && !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+      const dmy = dob.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+      if (dmy) student.date_of_birth = `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+    }
+    return student;
+  });
+  return { workbook: result, issues };
+}
 
 
 function validateWorkbook(
@@ -796,14 +877,22 @@ function validateWorkbook(
   };
 
   // 1. Check worksheet structure and required fields
-  for (const sheet of workbookSheets) {
-    const rows = data[sheet];
+ for (const sheet of workbookSheets) {
+  const rows = data[sheet];
 
-    if (!Array.isArray(rows)) {
-      issues.push(`${sheet}: Worksheet data is missing or invalid.`);
-      continue;
-    }
+  if (
+    rows === undefined &&
+    optionalWorkbookSheets.includes(sheet)
+  ) {
+    rowsBySheet[sheet] = [];
+    counts[sheet] = 0;
+    continue;
+  }
 
+  if (!Array.isArray(rows)) {
+    issues.push(`${sheet}: Worksheet data is missing or invalid.`);
+    continue;
+  }
     counts[sheet] = rows.length;
     totalRows += rows.length;
     rowsBySheet[sheet] = [];
@@ -1528,27 +1617,39 @@ async function classifyReferenceSheets(
   { data: departments, error: departmentError },
   { data: companies, error: companyError },
   { data: drives, error: driveError },
+  { data: existingOffers, error: offerError },
 ] = await Promise.all([
   supabase.from("colleges").select("id, college_code, college_name"),
   supabase.from("departments").select("id, college_id, department_code, department_name"),
   supabase.from("companies").select("id, company_code, company_name"),
-  supabase
-    .from("recruitment_drives")
-    .select(`
-      id,
-      drive_code,
-      company_id,
-      drive_name,
-      job_role,
-      eligibility_criteria_text,
-      drive_date
-    `),
+  supabase.from("recruitment_drives").select(`
+    id,
+    drive_code,
+    company_id,
+    drive_name,
+    job_role,
+    eligibility_criteria_text,
+    drive_date
+  `),
+  supabase.from("placement_offers").select(`
+    id,
+    offer_code,
+    student_id,
+    company_id,
+    drive_id,
+    job_role,
+    package_lpa,
+    offer_status,
+    offer_date,
+    joining_date
+  `),
 ]);
 
 if (collegeError) throw collegeError;
 if (departmentError) throw departmentError;
 if (companyError) throw companyError;
 if (driveError) throw driveError;
+if (offerError) throw offerError;
 
 
   const collegeRows = rows("Colleges");
@@ -1773,7 +1874,13 @@ if (driveError) throw driveError;
         state,
         postal_code,
         cgpa,
-        arrears_count
+        arrears_count,
+        class_section,
+        eligibility,
+        tenth_marks,
+        tenth_percentage,
+        twelfth_marks,
+        twelfth_percentage
       `)
       .in("register_no", batch);
 
@@ -1798,7 +1905,7 @@ if (driveError) throw driveError;
     }
 
     if (
-      ["admission_year", "graduation_year", "cgpa", "arrears_count"]
+      ["admission_year", "graduation_year", "cgpa", "arrears_count", "tenth_marks", "tenth_percentage", "twelfth_marks", "twelfth_percentage"]
         .includes(field)
     ) {
       const number = Number(valueText);
@@ -1824,6 +1931,12 @@ if (driveError) throw driveError;
     "postal_code",
     "cgpa",
     "arrears_count",
+    "class_section",
+    "eligibility",
+    "tenth_marks",
+    "tenth_percentage",
+    "twelfth_marks",
+    "twelfth_percentage",
   ];
 
   for (const [index, row] of studentRows.entries()) {
@@ -2230,6 +2343,206 @@ const departmentResult = departmentResults[departmentIndex];
     records: applicationResults,
   };
 
+
+
+
+  // 7. Classify Placement Offers
+  const offerResults: WorkbookRecordResult[] = [];
+  const offerRows = rows("Placement_Offers");
+  const processedOfferCodes = new Set<string>();
+
+  for (const [index, row] of offerRows.entries()) {
+    const offerCode = key(row.offer_code);
+    const registerNo = key(row.register_no);
+    const companyCode = key(row.company_code);
+    const driveCode = key(row.drive_code);
+
+    const identifier = clean(row.offer_code) || "Unknown";
+
+    // Required fields
+    if (!offerCode || !registerNo || !companyCode || !driveCode ||
+        !clean(row.offer_status)) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "INVALID",
+        reason: "Offer code, student, company, drive or offer status is missing.",
+      });
+      continue;
+    }
+
+    // Detect duplicate offer codes within the uploaded workbook
+    if (processedOfferCodes.has(offerCode)) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "CONFLICT",
+        reason: "Duplicate offer code exists in the uploaded workbook.",
+      });
+      continue;
+    }
+
+    processedOfferCodes.add(offerCode);
+
+    // Resolve referenced workbook records
+    const studentIndex = studentRows.findIndex(
+      student => key(student.register_no) === registerNo
+    );
+
+    const studentResult = studentResults[studentIndex];
+
+    const companyResult = companyResults.find(
+      item => key(item.identifier) === companyCode
+    );
+
+    const driveResult = driveResults.find(
+      item => key(item.identifier) === driveCode
+    );
+
+    const workbookDrive = rows("Recruitment_Drives").find(
+      drive => key(drive.drive_code) === driveCode
+    );
+
+    if (!studentResult || !companyResult || !driveResult || !workbookDrive) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "INVALID",
+        reason: "Referenced student, company or recruitment drive is missing.",
+      });
+      continue;
+    }
+
+    // Parent conflicts
+    if (
+      studentResult.classification === "CONFLICT" ||
+      companyResult.classification === "CONFLICT" ||
+      driveResult.classification === "CONFLICT"
+    ) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "CONFLICT",
+        reason: "Referenced student, company or recruitment drive has a conflict.",
+      });
+      continue;
+    }
+
+    // Parent invalid records
+    if (
+      studentResult.classification === "INVALID" ||
+      companyResult.classification === "INVALID" ||
+      driveResult.classification === "INVALID"
+    ) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "INVALID",
+        reason: "Referenced student, company or recruitment drive is invalid.",
+      });
+      continue;
+    }
+
+    // A new parent means the offer is also new
+    if (
+      studentResult.classification === "NEW" ||
+      companyResult.classification === "NEW" ||
+      driveResult.classification === "NEW"
+    ) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "NEW",
+        reason: "Offer belongs to a new student, company or recruitment drive.",
+      });
+      continue;
+    }
+
+    // Resolve existing database records
+    const existingStudent = existingStudentRows.find(
+      item => key(item.register_no) === registerNo
+    );
+
+    const existingCompany = (companies ?? []).find(
+      item => key(item.company_code) === companyCode
+    );
+
+    const existingDrive = (drives ?? []).find(
+      item => key(item.drive_code) === driveCode
+    );
+
+    if (!existingStudent || !existingCompany || !existingDrive) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "INVALID",
+        reason: "Could not resolve the referenced database records.",
+      });
+      continue;
+    }
+
+    // Verify that the offer company matches the drive company
+    if (
+      existingDrive.company_id !== existingCompany.id ||
+      key(workbookDrive.company_code) !== companyCode
+    ) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "CONFLICT",
+        reason: "The offer company does not match the recruitment drive company.",
+      });
+      continue;
+    }
+
+    const existingOffer = (existingOffers ?? []).find(
+      item => key(item.offer_code) === offerCode
+    );
+
+    if (!existingOffer) {
+      offerResults.push({
+        row: index + 2,
+        identifier,
+        classification: "NEW",
+        reason: "Placement offer does not exist in the database.",
+      });
+      continue;
+    }
+
+    // Compare offer fields
+    const packageMatches =
+      Number(existingOffer.package_lpa ?? 0) ===
+      Number(row.package_lpa ?? 0);
+
+    const dateMatches = (value1: unknown, value2: unknown) =>
+      clean(value1).slice(0, 10) === clean(value2).slice(0, 10);
+
+    const matches =
+      existingOffer.student_id === existingStudent.id &&
+      existingOffer.company_id === existingCompany.id &&
+      existingOffer.drive_id === existingDrive.id &&
+      key(existingOffer.job_role) === key(row.job_role) &&
+      packageMatches &&
+      key(existingOffer.offer_status) === key(row.offer_status) &&
+      dateMatches(existingOffer.offer_date, row.offer_date) &&
+      dateMatches(existingOffer.joining_date, row.joining_date);
+
+    offerResults.push({
+      row: index + 2,
+      identifier,
+      classification: matches ? "EXISTING" : "CONFLICT",
+      reason: matches
+        ? "Matching placement offer already exists."
+        : "Offer code exists, but one or more offer details differ.",
+    });
+  }
+
+  sheets.Placement_Offers = {
+    summary: createSummary(),
+    records: offerResults,
+  };
+
+
 // Calculate counts for the six completed sheets
   for (const sheet of Object.values(sheets)) {
     for (const record of sheet.records) {
@@ -2272,8 +2585,11 @@ router.post(
   requirePlacementTeam,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const workbook = req.body?.workbook;
-
+      const normalized = normalizeWorkbookPayload(req.body?.workbook);
+      if (!normalized.workbook || normalized.issues.length > 0) {
+        return res.status(400).json({ success: false, dryRun: true, message: "Workbook normalization failed.", issues: normalized.issues });
+      }
+      const workbook = normalized.workbook;
       const validation = validateWorkbook(workbook);
 
       if (!validation.valid) {
@@ -2326,8 +2642,14 @@ router.post(
   "/import/workbook/commit",
   requirePlacementTeam,
   async (req: AuthenticatedRequest, res: Response) => {
+    let batchId: string | null = null;
+
     try {
-      const workbook = req.body?.workbook;
+      const normalized = normalizeWorkbookPayload(req.body?.workbook);
+      if (!normalized.workbook || normalized.issues.length > 0) {
+        return res.status(400).json({ success: false, message: "Workbook normalization failed. Nothing was imported.", issues: normalized.issues });
+      }
+      const workbook = normalized.workbook;
       const fileName = clean(req.body?.fileName) || "workbook.xlsx";
 
       const validation = validateWorkbook(workbook);
@@ -2340,35 +2662,172 @@ router.post(
         });
       }
 
+      if (!req.userId) {
+        return res.status(401).json({
+          success: false,
+          message: "Authenticated user not found.",
+        });
+      }
+
+      const sheetNames = [
+        "Colleges",
+        "Departments",
+        "Companies",
+        "Students",
+        "Recruitment_Drives",
+        "Student_Applications",
+        "Placement_Offers",
+      ];
+
+      
+const totalRows = workbookSheets.reduce(
+  (total, sheet) => total + workbook[sheet].length,
+  0
+);
+
+
+      // 1. Create import history batch.
+      const { data: batch, error: batchError } = await supabase
+        .from("import_batches")
+        .insert({
+          file_name: fileName,
+          uploaded_by: req.userId,
+          total_rows: totalRows,
+          status: "processing",
+        })
+        .select("id")
+        .single();
+
+      if (batchError) throw batchError;
+
+      batchId = batch.id;
+
+      // 2. Run the original import with tracking enabled.
       const { data, error } = await supabase.rpc(
         "commit_multi_sheet_import",
         {
           p_workbook: workbook,
           p_file_name: fileName,
+          p_batch_id: batchId,
         }
       );
 
-      if (error) {
-        console.error("MULTI-SHEET IMPORT DATABASE ERROR:", error);
-        throw error;
-      }
+      if (error) throw error;
+
+      // 3. Read tracked changes.
+      const { data: trackedItems, error: trackingError } = await supabase
+        .from("import_batch_items")
+        .select("action")
+        .eq("batch_id", batchId);
+
+      if (trackingError) throw trackingError;
+
+      const inserted = trackedItems.filter(
+        (item) => item.action === "inserted"
+      ).length;
+
+      const updated = trackedItems.filter(
+        (item) => item.action === "updated"
+      ).length;
+
+      const skippedObject = data?.skipped ?? {};
+
+      const skipped = Object.values(skippedObject).reduce(
+        (sum: number, value: unknown) =>
+          sum + (Number(value) || 0),
+        0
+      );
+
+      // 4. Complete import history.
+      const { error: updateError } = await supabase
+        .from("import_batches")
+        .update({
+          inserted_rows: inserted,
+          updated_rows: updated,
+          skipped_rows: skipped,
+          status: "completed",
+          completed_at: new Date().toISOString(),
+        })
+        .eq("id", batchId)
+        .eq("uploaded_by", req.userId);
+
+      if (updateError) throw updateError;
 
       return res.json({
         success: true,
         message: "Multi-sheet workbook import completed.",
+        batchId,
+        inserted,
+        updated,
+        skipped,
         result: data,
       });
     } catch (error) {
       console.error("MULTI-SHEET IMPORT ERROR:", error);
 
+      if (batchId && req.userId) {
+        await supabase
+          .from("import_batches")
+          .update({ status: "failed" })
+          .eq("id", batchId)
+          .eq("uploaded_by", req.userId);
+      }
+
       return res.status(500).json({
         success: false,
-        message:
-          "Workbook import failed. The database transaction was rolled back.",
+        message: "Unable to complete workbook import.",
       });
     }
   }
 );
 
+
+
+// Import History - list workbook imports
+router.get(
+  "/import/history",
+  requirePlacementTeam,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.userId) {
+        return res.status(401).json({
+          success: false,
+          message: "Authentication required.",
+        });
+      }
+
+      const { data, error } = await supabase
+        .from("import_batches")
+        .select(`
+          id,
+          file_name,
+          total_rows,
+          inserted_rows,
+          updated_rows,
+          skipped_rows,
+          failed_rows,
+          status,
+          created_at,
+          completed_at
+        `)
+        .eq("uploaded_by", req.userId)
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+
+      return res.json({
+        success: true,
+        imports: data ?? [],
+      });
+    } catch (error) {
+      console.error("IMPORT HISTORY ERROR:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve import history.",
+      });
+    }
+  }
+);
 
 export default router;

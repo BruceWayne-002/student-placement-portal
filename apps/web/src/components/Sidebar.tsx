@@ -3,12 +3,14 @@ import { NavLink } from "react-router-dom";
 
 const menuItems = [
   { name: "Overview", path: "/dashboard", icon: "⌂" },
+  { name: "Institutions", path: "/institutions", icon: "▦" },
   { name: "Students", path: "/students", icon: "♙" },
   { name: "Companies", path: "/companies", icon: "▣" },
   { name: "Placement Drives", path: "/drives", icon: "▤" },
   { name: "Interviews", path: "/interviews", icon: "▧" },
   { name: "Offers", path: "/offers", icon: "✧" },
   { name: "Excel Import", path: "/import", icon: "⇧" },
+  { name: "Import History", path: "/import-history", icon: "↶" },
   { name: "Settings", path: "/settings", icon: "⚙" },
 ];
 
