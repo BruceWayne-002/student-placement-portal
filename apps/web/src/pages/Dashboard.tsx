@@ -29,7 +29,7 @@ type DepartmentData = {
   unplaced_students: number;
   placement_rate: number;
 };
-const COLORS = ["#2563eb", "#0d9488", "#8b5cf6", "#f59e0b", "#ec4899"];
+
 
 export default function Dashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null);

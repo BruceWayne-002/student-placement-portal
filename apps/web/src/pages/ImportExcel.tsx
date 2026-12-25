@@ -363,7 +363,6 @@ if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
 export default function ImportExcel() {
   
   const [previewLoading, setPreviewLoading] = useState(false);
-const [backendPreview, setBackendPreview] = useState<any>(null);
 const [workbookPreview, setWorkbookPreview] = useState<any>(null);
 const [backendError, setBackendError] = useState("");
   const [commitLoading, setCommitLoading] = useState(false);
@@ -592,7 +591,6 @@ const allIssues = validationResults.flatMap(
 const handleValidateAndPreview = async () => {
   setShowValidation(true);
   setBackendError("");
-  setBackendPreview(null);
 
   if (missingRequiredFields.length > 0 || allRows.length === 0) {
     return;
@@ -621,7 +619,6 @@ const handleValidateAndPreview = async () => {
       body: JSON.stringify({ rows: mappedRows }),
     });
 
-    setBackendPreview(null);
   } catch (err) {
     setBackendError(
       err instanceof Error
